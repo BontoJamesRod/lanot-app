@@ -1,7 +1,7 @@
 // Offline cache: after the first visit the app and model work with no signal.
-const CACHE = "lanot-v9";
+const CACHE = "lanot-v11";
 const FILES = [
-  "./", "index.html", "style.css", "app.js", "manifest.webmanifest", "icon.svg", "leaves.webp",
+  "./", "index.html", "style.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "leaves.webp",
   "vendor/ort.wasm.min.js", "vendor/ort-wasm-simd-threaded.mjs", "vendor/ort-wasm-simd-threaded.wasm",
   "vendor/qrcode.js", "model/meta.json", "model/lanot.onnx",
   "fonts/atkinson-hyperlegible-next-latin-400-normal.woff2", "fonts/atkinson-hyperlegible-next-latin-500-normal.woff2", "fonts/atkinson-hyperlegible-next-latin-600-normal.woff2", "fonts/atkinson-hyperlegible-next-latin-700-normal.woff2",

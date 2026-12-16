@@ -22,7 +22,16 @@ const STANDARD = {
 };
 
 const $ = (id) => document.getElementById(id);
-const state = { session: null, meta: null, current: null };
+const state = { session: null, meta: null, current: null, recordId: null, photoUrl: null, saving: false, installPrompt: null };
+
+let toastTimer;
+function toast(text) {
+  const t = $("toast");
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 3500);
+}
 
 /* ---------- storage (IndexedDB) ---------- */
 
@@ -47,6 +56,7 @@ const db = (() => {
     put: (r) => tx("readwrite", (s) => s.put(r)),
     all: () => tx("readonly", (s) => s.getAll()),
     get: (id) => tx("readonly", (s) => s.get(id)),
+    del: (id) => tx("readwrite", (s) => s.delete(id)),
   };
 })();
 
@@ -186,10 +196,20 @@ function thumbnail(img, max = 480) {
 
 async function onPhoto(file) {
   if (!file) return;
-  const img = await loadImage(file);
+  let img;
+  try {
+    img = await loadImage(file);
+  } catch {
+    toast("That file isn't a photo this phone can open. Try a JPG or PNG.");
+    return;
+  }
+  // Free the previous photo's memory; the record keeps its own small thumbnail.
+  if (state.photoUrl) URL.revokeObjectURL(state.photoUrl);
+  state.photoUrl = img.src;
   $("photo").src = img.src;
   const checks = qualityChecks(img);
   $("checks").innerHTML = checks.map((c) => `<li class="${c.ok ? "" : "warn"}">${c.text}</li>`).join("");
+  $("retake").hidden = checks.every((c) => c.ok);
   show("result");
   $("suggestion").innerHTML = `<p class="hint">Grading…</p>`;
   $("bars").innerHTML = "";
@@ -209,6 +229,7 @@ async function onPhoto(file) {
     $("bars").innerHTML = ranked.map((r) => `
       <li><b>${r.grade}</b><span class="bar"><i style="width:${(r.p * 100).toFixed(1)}%"></i></span><span class="pct">${(r.p * 100).toFixed(0)}%</span></li>`).join("");
     state.current.unsure = unsure;
+    if (unsure) $("retake").hidden = false; // a clearer photo often settles it
   }
   const sel = $("finalGrade");
   sel.innerHTML = `<option value="" disabled>Choose…</option>` +
@@ -226,6 +247,14 @@ function newId() {
 
 async function saveRecord(ev) {
   ev.preventDefault();
+  if (state.saving || !state.current) return; // a double tap must not make two records
+  state.saving = true;
+  const btn = ev.target.querySelector("button[type=submit]");
+  btn.disabled = true;
+  try { await saveCurrent(); } finally { state.saving = false; btn.disabled = false; }
+}
+
+async function saveCurrent() {
   const c = state.current;
   const f = (id) => $(id).value.trim();
   const rec = {
@@ -248,6 +277,7 @@ async function saveRecord(ev) {
   };
   localStorage.setItem("lanot.last", JSON.stringify({ license: rec.license, establishment: rec.establishment, municipality: rec.municipality, lot: rec.lot }));
   await db.put(rec);
+  state.current = null;
   renderRecord(rec);
   renderHome();
 }
@@ -280,9 +310,66 @@ function renderRecord(rec) {
       <dt>Date</dt><dd>${new Date(rec.created).toLocaleString()}</dd>
       ${rec.ai_grade ? `<dt>Lanot suggested</dt><dd>${esc(rec.ai_grade)} (${Math.round(rec.ai_confidence * 100)}%${rec.ai_unsure ? ", not sure" : ""})</dd>` : ""}
     </dl>
-    <img src="${rec.thumb}" alt="" style="width:100%;border-radius:10px">
+    ${rec.thumb ? `<img class="record-photo" src="${esc(rec.thumb)}" alt="Bundle photo">` : ""}
     <div class="qr">${qrSvg(rec)}</div>`;
+  state.recordId = rec.id;
   show("record");
+}
+
+function recordText(rec) {
+  return [
+    `Lanot quality record ${rec.id}`,
+    `Grade: ${rec.grade}${STANDARD[rec.grade] ? ` (${STANDARD[rec.grade]})` : ""}`,
+    `Classifier license: ${rec.license}`,
+    rec.establishment && `Establishment: ${rec.establishment}`,
+    rec.municipality && `Municipality: ${rec.municipality}`,
+    rec.lot && `Lot: ${rec.lot}`,
+    rec.weight_kg != null && `Weight: ${rec.weight_kg} kg`,
+    `Date: ${new Date(rec.created).toLocaleString()}`,
+  ].filter(Boolean).join("\n");
+}
+
+async function shareRecord() {
+  const rec = await db.get(state.recordId);
+  if (!rec) return;
+  const text = recordText(rec);
+  try {
+    if (navigator.share) { await navigator.share({ title: `Lanot record ${rec.id}`, text }); return; }
+    await navigator.clipboard.writeText(text);
+    toast("Record copied. Paste it into a message.");
+  } catch (err) {
+    if (err && err.name !== "AbortError") toast("Couldn't share on this phone. Use Print or Export CSV instead.");
+  }
+}
+
+async function deleteRecord() {
+  const id = state.recordId;
+  if (!id || !confirm(`Delete record ${id}? This can't be undone unless you have a backup.`)) return;
+  await db.del(id);
+  state.recordId = null;
+  await renderHome();
+  show("home");
+  toast(`Record ${id} deleted.`);
+}
+
+// The order of grades in the standard, so the mix always reads the same way.
+const ORDER = Object.keys(STANDARD);
+
+function renderMix(recs) {
+  $("mixPanel").hidden = recs.length === 0;
+  if (!recs.length) return;
+  const by = new Map();
+  for (const r of recs) {
+    const e = by.get(r.grade) || { n: 0, kg: 0 };
+    e.n++; e.kg += r.weight_kg || 0;
+    by.set(r.grade, e);
+  }
+  const rows = [...by].sort((a, b) => (ORDER.indexOf(a[0]) + 1 || 99) - (ORDER.indexOf(b[0]) + 1 || 99));
+  const max = Math.max(...rows.map(([, e]) => e.n));
+  $("mixTotal").textContent = `${recs.length} bundle${recs.length === 1 ? "" : "s"}`;
+  $("mix").innerHTML = rows.map(([g, e]) => `
+    <li><b>${esc(g)}</b><span class="bar"><i style="width:${((100 * e.n) / max).toFixed(1)}%"></i></span>
+    <span class="pct">${e.n}${e.kg ? ` <small>(${e.kg.toFixed(0)} kg)</small>` : ""}</span></li>`).join("");
 }
 
 async function renderHome() {
@@ -294,35 +381,130 @@ async function renderHome() {
     <div class="stat"><b>${recs.length}</b><span>bundles recorded</span></div>
     <div class="stat"><b>${withAi.length ? Math.round((100 * agreed) / withAi.length) + "%" : "—"}</b><span>grader agreed with Lanot</span></div>
     <div class="stat"><b>${kg ? kg.toFixed(0) : "—"}</b><span>kg recorded</span></div>`;
-  $("records").innerHTML = recs.length ? recs.map((r) => `
-    <li data-id="${esc(r.id)}"><img src="${r.thumb}" alt=""><span class="g">${esc(r.grade)}</span>
-    <span><div>${esc(r.establishment || r.municipality || r.id)}</div><div class="meta">${new Date(r.created).toLocaleDateString()}, ${esc(r.license)}${r.ai_grade && r.ai_grade !== r.grade ? " · corrected" : ""}</div></span></li>`).join("")
+  renderMix(recs);
+  $("search").hidden = recs.length < 4;
+  const q = $("search").hidden ? "" : $("search").value.trim().toLowerCase();
+  const shown = q ? recs.filter((r) => [r.id, r.grade, STANDARD[r.grade], r.lot, r.establishment, r.municipality, r.license, r.notes]
+    .some((v) => String(v ?? "").toLowerCase().includes(q))) : recs;
+  $("records").innerHTML = shown.length ? shown.map((r) => `
+    <li data-id="${esc(r.id)}" tabindex="0" role="button" aria-label="Open record ${esc(r.id)}, grade ${esc(r.grade)}">${r.thumb ? `<img src="${esc(r.thumb)}" alt="">` : `<span class="noimg"></span>`}<span class="g">${esc(r.grade)}</span>
+    <span><div>${esc(r.establishment || r.municipality || r.id)}</div><div class="meta">${new Date(r.created).toLocaleDateString()}, ${esc(r.license)}${r.lot ? `, lot ${esc(r.lot)}` : ""}${r.ai_grade && r.ai_grade !== r.grade ? ", corrected" : ""}</div></span></li>`).join("")
+    : recs.length ? `<li class="empty"><b>No records match “${esc(q)}”</b><span>Try a grade, a lot number or a place.</span></li>`
     : `<li class="empty"><b>No bundles graded yet</b><span>Take a photo of a bundle to make its first quality record.</span></li>`;
 }
 
+function download(name, blob) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
 async function exportCsv() {
   const recs = await db.all();
+  if (!recs.length) { toast("No records to export yet."); return; }
   const cols = ["id", "created", "grade", "license", "establishment", "municipality", "lot", "weight_kg", "length_ok", "ai_grade", "ai_confidence", "ai_unsure", "photo_ok", "model", "notes"];
-  const cell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const csv = [cols.join(","), ...recs.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-  a.download = `lanot-records-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
+  const cell = (v) => {
+    let s = String(v ?? "");
+    if (/^[=+\-@\t\r]/.test(s) && typeof v === "string") s = "'" + s; // stop Excel running typed text as a formula
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  // BOM so Excel reads ₱, ñ and other characters correctly.
+  const csv = "﻿" + [cols.join(","), ...recs.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n");
+  download(`lanot-records-${today()}.csv`, new Blob([csv], { type: "text/csv" }));
+}
+
+/* ---------- backup and restore (records live only on this phone) ---------- */
+
+async function backup() {
+  const recs = await db.all();
+  if (!recs.length) { toast("No records to back up yet."); return; }
+  const data = { app: "lanot", version: 1, exported: new Date().toISOString(), records: recs };
+  download(`lanot-backup-${today()}.json`, new Blob([JSON.stringify(data)], { type: "application/json" }));
+  toast(`Backed up ${recs.length} record${recs.length === 1 ? "" : "s"}. Keep the file somewhere safe.`);
+}
+
+/** Accept only well-formed records; drop anything that isn't plain data. */
+function cleanRecord(r) {
+  if (!r || typeof r !== "object") return null;
+  const str = (v, n = 200) => (typeof v === "string" ? v.slice(0, n) : "");
+  if (!/^LN-[0-9A-F]{10}$/.test(r.id) || !str(r.grade) || isNaN(Date.parse(r.created))) return null;
+  const num = (v) => (typeof v === "number" && isFinite(v) ? v : null);
+  return {
+    id: r.id, created: new Date(r.created).toISOString(), grade: str(r.grade, 10), license: str(r.license),
+    establishment: str(r.establishment), municipality: str(r.municipality), lot: str(r.lot),
+    weight_kg: num(r.weight_kg), length_ok: r.length_ok === true, notes: str(r.notes, 1000),
+    ai_grade: str(r.ai_grade, 10) || null, ai_confidence: num(r.ai_confidence), ai_unsure: typeof r.ai_unsure === "boolean" ? r.ai_unsure : null,
+    photo_ok: r.photo_ok === true, model: str(r.model) || null,
+    thumb: typeof r.thumb === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.thumb) ? r.thumb : "",
+  };
+}
+
+async function restore(file) {
+  if (!file) return;
+  let list;
+  try {
+    const data = JSON.parse(await file.text());
+    list = Array.isArray(data) ? data : data.records;
+    if (!Array.isArray(list)) throw new Error("no records");
+  } catch {
+    toast("That file isn't a Lanot backup.");
+    return;
+  }
+  const have = new Set((await db.all()).map((r) => r.id));
+  let added = 0, skipped = 0;
+  for (const raw of list) {
+    const r = cleanRecord(raw);
+    if (!r || have.has(r.id)) { skipped++; continue; }
+    await db.put(r); have.add(r.id); added++;
+  }
+  await renderHome();
+  toast(`Restored ${added} record${added === 1 ? "" : "s"}${skipped ? `; skipped ${skipped} already here or unreadable` : ""}.`);
 }
 
 /* ---------- wire up ---------- */
 
-$("camera").addEventListener("change", (e) => onPhoto(e.target.files[0]).finally(() => (e.target.value = "")));
-$("gallery").addEventListener("change", (e) => onPhoto(e.target.files[0]).finally(() => (e.target.value = "")));
+for (const id of ["camera", "gallery", "retakeInput"]) {
+  $(id).addEventListener("change", (e) => onPhoto(e.target.files[0]).finally(() => (e.target.value = "")));
+}
 $("graderForm").addEventListener("submit", saveRecord);
 $("back").addEventListener("click", () => show("home"));
 $("newBundle").addEventListener("click", () => show("home"));
-$("exportCsv").addEventListener("click", exportCsv);
-$("records").addEventListener("click", async (e) => {
+const closeMenu = () => document.querySelector(".menu").removeAttribute("open");
+$("exportCsv").addEventListener("click", () => { closeMenu(); exportCsv(); });
+$("backup").addEventListener("click", () => { closeMenu(); backup(); });
+$("restore").addEventListener("change", (e) => { closeMenu(); restore(e.target.files[0]).finally(() => (e.target.value = "")); });
+$("search").addEventListener("input", renderHome);
+$("shareRecord").addEventListener("click", shareRecord);
+$("printRecord").addEventListener("click", () => window.print());
+$("deleteRecord").addEventListener("click", deleteRecord);
+const openRecord = async (e) => {
   const li = e.target.closest("li[data-id]");
-  if (li) renderRecord(await db.get(li.dataset.id));
+  if (!li || (e.type === "keydown" && e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault();
+  const rec = await db.get(li.dataset.id);
+  if (rec) renderRecord(rec);
+};
+$("records").addEventListener("click", openRecord);
+$("records").addEventListener("keydown", openRecord);
+
+// Offer "Install" where the browser supports it, so the app opens from the home screen like any other.
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  state.installPrompt = e;
+  $("install").hidden = false;
 });
+$("install").addEventListener("click", async () => {
+  const p = state.installPrompt;
+  if (!p) return;
+  state.installPrompt = null;
+  $("install").hidden = true;
+  p.prompt();
+});
+window.addEventListener("appinstalled", () => toast("Lanot is installed. Open it from your home screen."));
 
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js");
 renderHome();

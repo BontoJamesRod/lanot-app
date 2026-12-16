@@ -7,14 +7,20 @@
 <title>Lanot · Abaca grading assistant</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lanot">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
   <button class="back" id="back" hidden aria-label="Back">‹</button>
   <div class="brand"><span class="logo">L</span> Lanot</div>
-  <div class="model-state" id="modelState">Loading model…</div>
+  <div class="model-state" id="modelState" role="status">Loading model…</div>
+  <button class="small install" id="install" hidden>Install</button>
 </header>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <main>
   <!-- HOME -->
@@ -34,11 +40,24 @@
 
     <div class="stats" id="stats"></div>
 
+    <div class="panel" id="mixPanel" hidden>
+      <div class="row-head"><h2>Grade mix</h2><span class="muted" id="mixTotal"></span></div>
+      <ul class="mix" id="mix"></ul>
+    </div>
+
     <div class="panel">
     <div class="row-head">
       <h2>Records</h2>
-      <button class="small" id="exportCsv">Export CSV</button>
+      <details class="menu">
+        <summary class="small">Export and backup</summary>
+        <div class="menu-list">
+          <button type="button" id="exportCsv">Export CSV (for Excel)</button>
+          <button type="button" id="backup">Back up all records</button>
+          <label>Restore from a backup<input type="file" accept="application/json,.json" id="restore" hidden></label>
+        </div>
+      </details>
     </div>
+    <input class="search" id="search" type="search" placeholder="Search grade, lot, place or license" aria-label="Search records" hidden>
     <ul class="records" id="records"></ul>
     </div>
   </section>
@@ -47,10 +66,14 @@
   <section id="result" class="screen">
     <div class="photo-wrap"><img id="photo" alt="Bundle photo"></div>
     <ul class="checks" id="checks"></ul>
+    <label class="secondary-button retake" id="retake" hidden>
+      <input type="file" accept="image/*" capture="environment" id="retakeInput" hidden>
+      Retake photo
+    </label>
 
     <div class="card">
       <div class="card-title">Suggested grade</div>
-      <div id="suggestion"></div>
+      <div id="suggestion" aria-live="polite"></div>
       <ul class="bars" id="bars"></ul>
       <p class="hint">A photo shows color, strand size, stripping and cleanliness. It cannot show length (at least 60 cm) or tensile strength. The grader checks those.</p>
     </div>
@@ -90,6 +113,11 @@
   <!-- RECORD -->
   <section id="record" class="screen">
     <div class="card record-card" id="recordCard"></div>
+    <div class="record-actions">
+      <button class="secondary-button" id="shareRecord">Share</button>
+      <button class="secondary-button" id="printRecord">Print</button>
+      <button class="secondary-button danger" id="deleteRecord">Delete</button>
+    </div>
     <button class="big-button" id="newBundle">Grade the next bundle</button>
   </section>
 </main>
