@@ -1,0 +1,30 @@
+{
+ "model_id": "hires-5e9c944958",
+ "grades": [
+  "S2",
+  "S3",
+  "I",
+  "G",
+  "H",
+  "JK",
+  "M1"
+ ],
+ "input_size": 224,
+ "resize": 255,
+ "scale": 448,
+ "tiles": 5,
+ "mean": [
+  0.485,
+  0.456,
+  0.406
+ ],
+ "std": [
+  0.229,
+  0.224,
+  0.225
+ ],
+ "trained_on": "Public Roboflow abaca photos (Kenans Workspace, CC BY 4.0)",
+ "test_accuracy": 0.9090909090909091,
+ "test_kappa": 0.8851690399105195,
+ "git_commit": "088ed48"
+}

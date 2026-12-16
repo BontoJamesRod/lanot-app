@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Lanot · Abaca grading assistant</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <button class="back" id="back" hidden aria-label="Back">‹</button>
+  <div class="brand"><span class="logo">L</span> Lanot</div>
+  <div class="model-state" id="modelState">Loading model…</div>
+</header>
+
+<main>
+  <!-- HOME -->
+  <section id="home" class="screen active">
+    <div class="panel hero">
+    <h1>Grade a bundle</h1>
+    <p class="lead">Photograph the bundle in the grading box. Lanot suggests a grade, the licensed grader confirms it, and the bundle gets a record.</p>
+    <label class="big-button">
+      <input type="file" accept="image/*" capture="environment" id="camera" hidden>
+      Take photo
+    </label>
+    <label class="secondary-button">
+      <input type="file" accept="image/*" id="gallery" hidden>
+      Choose an existing photo
+    </label>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="panel">
+    <div class="row-head">
+      <h2>Records</h2>
+      <button class="small" id="exportCsv">Export CSV</button>
+    </div>
+    <ul class="records" id="records"></ul>
+    </div>
+  </section>
+
+  <!-- RESULT -->
+  <section id="result" class="screen">
+    <div class="photo-wrap"><img id="photo" alt="Bundle photo"></div>
+    <ul class="checks" id="checks"></ul>
+
+    <div class="card">
+      <div class="card-title">Suggested grade</div>
+      <div id="suggestion"></div>
+      <ul class="bars" id="bars"></ul>
+      <p class="hint">A photo shows color, strand size, stripping and cleanliness. It cannot show length (at least 60 cm) or tensile strength. The grader checks those.</p>
+    </div>
+
+    <form class="card" id="graderForm" autocomplete="on">
+      <div class="card-title">Licensed grader confirms</div>
+      <label>Final grade
+        <select id="finalGrade" required></select>
+      </label>
+      <div class="two">
+        <label>Classifier license no.
+          <input id="license" required placeholder="e.g. C-0000" autocomplete="off">
+        </label>
+        <label>Weight (kg)
+          <input id="weight" type="number" step="0.1" min="0" inputmode="decimal">
+        </label>
+      </div>
+      <label>Grading-baling establishment or cooperative
+        <input id="establishment" placeholder="Name">
+      </label>
+      <div class="two">
+        <label>Municipality
+          <input id="municipality" placeholder="e.g. Virac">
+        </label>
+        <label>Lot no.
+          <input id="lot" placeholder="Lot">
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="lengthOk"> Fiber is at least 60 cm long</label>
+      <label>Notes
+        <input id="notes" placeholder="Optional">
+      </label>
+      <button class="big-button" type="submit">Save record</button>
+    </form>
+  </section>
+
+  <!-- RECORD -->
+  <section id="record" class="screen">
+    <div class="card record-card" id="recordCard"></div>
+    <button class="big-button" id="newBundle">Grade the next bundle</button>
+  </section>
+</main>
+
+<footer class="notice" id="notice">
+  Prototype. The model learned from public photos only and is not yet checked against licensed graders in Bicol.
+  The licensed grader decides every grade.
+</footer>
+
+<script src="vendor/ort.wasm.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

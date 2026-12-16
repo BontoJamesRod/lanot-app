@@ -1,0 +1,9 @@
+{
+  "name": "Lanot abaca grading assistant",
+  "short_name": "Lanot",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f7f5ef",
+  "theme_color": "#22401b",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
